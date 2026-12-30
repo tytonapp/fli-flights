@@ -16,7 +16,7 @@ from fli.search.exceptions import (SearchConnectionError, SearchHTTPError,
                                    SearchTimeoutError)
 from fli.search.flights import SearchParseError
 
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 UNAVAILABLE = "Live fares are not available right now."
 
 app = Flask(__name__, static_folder="static")
