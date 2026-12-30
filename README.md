@@ -22,6 +22,11 @@ To refresh it, download
 [airports.csv](https://davidmegginson.github.io/ourairports-data/airports.csv) and run
 `python build_cities.py airports.csv`.
 
+## When Google does not answer
+
+Google refuses most searches that come from a server. The page then says **Live fares are not available right
+now** and links the same search on Google Flights. It never shows made-up prices. (Since 1.1.0, 30 Dec 2026.)
+
 ## Troubleshooting
 
 - `python check.py` runs one search directly through fli, without the web app.

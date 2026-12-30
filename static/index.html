@@ -45,11 +45,13 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid 
 .menu li[aria-selected=true]{background:var(--bg)}
 .menu .code{float:right;font-weight:600;color:var(--mut)}
 .msg{padding:28px;text-align:center;color:var(--mut)}.err{color:#d33}
+.na{color:var(--ink)}.na b{display:block;font-size:18px;margin-bottom:6px}.na p{margin:0 0 14px;color:var(--mut)}.na a{display:inline-block;background:var(--acc);color:var(--acc-ink);border-radius:8px;padding:10px 16px;font-weight:600;text-decoration:none}
+footer{color:var(--mut);font-size:13px;text-align:center;padding:20px 0 28px}
 @media(max-width:720px){form>*{grid-column:span 12!important}.swap{display:none}.leg{grid-template-columns:1fr}.res{grid-template-columns:1fr}.price{border-left:0;border-top:1px dashed var(--line);justify-items:start}}
 </style>
 </head>
 <body>
-<header><div class="wrap"><h1>Find a flight</h1><p>Live fares from Google Flights, via fli.</p></div></header>
+<header><div class="wrap"><h1>Find a flight</h1><p>Fares from Google Flights, when Google answers.</p></div></header>
 <main class="wrap">
 <form id="f">
  <label class="c4 ac">From<input id="o" value="BOM" data-code="BOM" required autocomplete="off" placeholder="City, airport or code" role="combobox" aria-expanded="false" aria-autocomplete="list"></label>
@@ -71,6 +73,7 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid 
  <div class="chips" id="chips"></div>
 </div>
 <div id="out"><div class="msg">Choose your route and dates to see fares.</div></div>
+<footer>Search Flights <span id="ver"></span></footer>
 </main>
 <script>
 const $=id=>document.getElementById(id);
@@ -171,6 +174,14 @@ function chips(){
 $("chips").onclick=e=>{const v=e.target.dataset.v;if(v){maxStops=v;chips();render()}};
 $("sort").onchange=render;chips();
 
+// Google often refuses this server. Say so, show no made-up prices, and offer the same search on Google.
+function googleLink(){
+ const q=`Flights from ${resolve($("o"))} to ${resolve($("d"))} on ${$("dd").value}`+($("rd").value?` returning ${$("rd").value}`:" one way");
+ return `https://www.google.com/travel/flights?q=${encodeURIComponent(q)}&curr=${encodeURIComponent($("cur").value)}`;
+}
+function noFares(j){
+ return `<div class="msg na" role="status"><b>${esc(j.error)}</b><p>${esc(j.reason)} Your search is fine. You can try again later, or see the fares on Google.</p><a href="${esc(googleLink())}" target="_blank" rel="noopener noreferrer">Open this search on Google Flights</a></div>`;
+}
 $("f").onsubmit=async e=>{
  e.preventDefault();$("go").disabled=true;$("go").textContent="Searching…";
  $("out").innerHTML='<div class="msg">Searching fares…</div>';$("bar").hidden=true;
@@ -179,12 +190,14 @@ $("f").onsubmit=async e=>{
    origin:resolve($("o")),destination:resolve($("d")),depart_date:$("dd").value,return_date:$("rd").value||null,
    currency:$("cur").value,adults:$("ad").value,children:$("ch").value,seat:$("seat").value,stops:$("st").value})});
   const j=await res.json().catch(()=>({error:`Server error (HTTP ${res.status}). Check the server log.`}));
+  if(j.unavailable){$("out").innerHTML=noFares(j);return}
   if(!res.ok)throw new Error(j.error||"Search failed");
   cur=$("cur").value;data=j.results;maxStops="all";chips();$("bar").hidden=!data.length;
   data.length?render():$("out").innerHTML='<div class="msg">No flights found for those dates. Try nearby dates or another route.</div>';
  }catch(err){$("out").innerHTML=`<div class="msg err">${esc(err.message)}</div>`}
- $("go").disabled=false;$("go").textContent="Search flights";
+ finally{$("go").disabled=false;$("go").textContent="Search flights"}
 };
+fetch("api/version").then(r=>r.json()).then(j=>{$("ver").textContent=j.version}).catch(()=>{});
 </script>
 </body>
 </html>

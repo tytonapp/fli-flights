@@ -2,6 +2,7 @@
 Run:  pip install -r requirements.txt && python app.py  ->  http://localhost:5000
 """
 import json
+import os
 import re
 from datetime import date
 from pathlib import Path
@@ -14,6 +15,9 @@ from fli.search._urls import with_locale_params
 from fli.search.exceptions import (SearchConnectionError, SearchHTTPError,
                                    SearchTimeoutError)
 from fli.search.flights import SearchParseError
+
+VERSION = "1.1.0"
+UNAVAILABLE = "Live fares are not available right now."
 
 app = Flask(__name__, static_folder="static")
 
@@ -62,13 +66,22 @@ def upstream_code(body):
 
 
 def upstream_message(code):
-    return (f"Google returned an {GRPC.get(code, 'error')} ({code}) instead of fares. "
-            "This is a Google-side problem, not your search. Try again later.")
+    return f"Google Flights answered with an error ({GRPC.get(code, 'error')}, {code}) instead of fares."
+
+
+def unavailable(reason, status=502):
+    """No live fares: say so plainly. Never show made-up prices instead."""
+    return jsonify(error=UNAVAILABLE, reason=reason, unavailable=True), status
 
 
 @app.get("/")
 def index():
     return send_from_directory("static", "index.html")
+
+
+@app.get("/api/version")
+def version():
+    return jsonify(version=VERSION)
 
 
 @app.get("/api/airports")
@@ -161,20 +174,18 @@ def search():
     try:
         results = s.search(filters, currency=cur) or []
     except SearchTimeoutError:
-        return jsonify(error="Google Flights took too long to respond. Try again."), 504
+        return unavailable("Google Flights took too long to answer.", 504)
     except SearchConnectionError:
-        return jsonify(error="Couldn't reach Google Flights. Check your internet connection."), 502
+        return unavailable("This server could not reach Google Flights.")
     except SearchHTTPError as e:
         app.logger.warning("Google HTTP error %s: %s", e.status_code, e)
-        status = f" (HTTP {e.status_code})" if e.status_code else ""
-        return jsonify(error=f"Google Flights returned an error{status}. Try again later."), 502
-    except SearchParseError as e:
-        app.logger.exception("fli could not parse Google's reply")
-        return jsonify(error="Google's reply format has changed and fli can't read it. "
-                             f"Try updating the 'flights' package. ({e})"), 502
-    except Exception as e:  # anything else from fli / curl_cffi
+        return unavailable("Google Flights returned an error.")
+    except SearchParseError:  # from a server this is nearly always a refusal, not a new format
+        app.logger.exception("fli could not read Google's reply")
+        return unavailable("Google Flights did not give fares to this server.")
+    except Exception:  # anything else from fli / curl_cffi
         app.logger.exception("fli search failed")
-        return jsonify(error=f"Search failed ({type(e).__name__}): {e}"), 502
+        return unavailable("The search did not work.")
     app.logger.info("fli returned %d results", len(results))
     if not results:  # empty: real "no flights" or a hidden Google error? Check.
         try:  # repeat the exact same request (same currency) and inspect the raw reply
@@ -184,7 +195,7 @@ def search():
             code_ = upstream_code(body)
             if code_ not in (None, 0):
                 app.logger.warning("Google error envelope: %s", code_)
-                return jsonify(error=upstream_message(code_), code=code_), 502
+                return unavailable(upstream_message(code_))
         except Exception:
             app.logger.exception("error-envelope probe failed")
     out = []
@@ -202,4 +213,4 @@ def search():
 
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    app.run(debug=os.environ.get("FLASK_DEBUG") == "1")
